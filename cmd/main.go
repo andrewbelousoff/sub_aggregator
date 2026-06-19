@@ -1,50 +1,67 @@
 package main
 
 import (
+	"database/sql"
+	"fmt"
 	"log"
 	"net/http"
-	"time"
-	"://github.com"
-	"://github.com"
-	"://github.com"
-	"://github.com"
-	"net/http/httputil"
 
-	"${G}/gorilla/mux"
-	"${G}/jmoiron/sqlx"
-	_ "${G}/lib/pq"
+	"sub_aggregator/internal/config"
+	"sub_aggregator/internal/handler"
+	"sub_aggregator/internal/repository"
+	"sub_aggregator/internal/service"
+
+	_ "github.com/lib/pq"
 )
 
-func main() {
-	log.Println("[INFO] Запуск Go-сервиса подписок...")
-	cfg, err := config.LoadConfig()
-	if err != nil { log.Fatalf("[FATAL] Конфиг-ошибка: %v", err) }
+const initSQL = `
+CREATE TABLE IF NOT EXISTS subscriptions (
+    id VARCHAR(36) PRIMARY KEY,
+    service_name VARCHAR(255) NOT NULL,
+    price INT NOT NULL,
+    user_id VARCHAR(36) NOT NULL,
+    start_date VARCHAR(7) NOT NULL,
+    end_date VARCHAR(7)
+);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_user_id ON subscriptions(user_id);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_service_name ON subscriptions(service_name);
+`
 
-	var db *sqlx.DB
-	var dbErr error
-	for i := 0; i < 15; i++ {
-		db, dbErr = sqlx.Connect("postgres", cfg.DBDSN)
-		if dbErr == nil { break }
-		log.Println("[WARN] Ожидание PostgreSQL...")
-		time.Sleep(2 * time.Second)
+func main() {
+	log.Println("[INFO] Starting Subscriptions Service...")
+
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		log.Fatalf("[FATAL] Failed to load config: %v", err)
 	}
-	if dbErr != nil { log.Fatalf("[FATAL] Нет коннекта к БД: %v", dbErr) }
+
+	db, err := sql.Open("postgres", cfg.DBConnStr)
+	if err != nil {
+		log.Fatalf("[FATAL] Failed to open DB: %v", err)
+	}
 	defer db.Close()
 
-	repo := repository.NewSubscriptionRepository(db)
-	svc := service.NewSubscriptionService(repo)
-	h := handler.NewSubscriptionHandler(svc)
+	if err := db.Ping(); err != nil {
+		log.Fatalf("[FATAL] DB is unreachable: %v", err)
+	}
+	log.Println("[INFO] DB connection established")
 
-	r := mux.NewRouter()
-	r.HandleFunc("/api/v1/subscriptions", h.Create).Methods(http.MethodPost)
-	r.HandleFunc("/api/v1/subscriptions", h.List).Methods(http.MethodGet)
-	r.HandleFunc("/api/v1/subscriptions/{id}", h.Get).Methods(http.MethodGet)
-	r.HandleFunc("/api/v1/subscriptions/{id}", h.Update).Methods(http.MethodPut)
-	r.HandleFunc("/api/v1/subscriptions/{id}", h.Delete).Methods(http.MethodDelete)
-	r.HandleFunc("/api/v1/subscriptions/total", h.Total).Methods(http.MethodGet)
+	if _, err := db.Exec(initSQL); err != nil {
+		log.Fatalf("[FATAL] Init DB error: %v", err)
+	}
+	log.Println("[INFO] DB Schema initialized")
 
-	log.Printf("[INFO] Сервер слушает порт %s", cfg.ServerPort)
-	if err := http.ListenAndServe(":"+cfg.ServerPort, r); err != nil {
-		log.Fatalf("[FATAL] Ошибка сервера: %v", err)
+	repo := repository.NewRepository(db)
+	svc := service.NewService(repo)
+	h := handler.NewHandler(svc)
+
+	http.HandleFunc("/subscriptions", h.Router)
+	http.HandleFunc("/subscriptions/", h.Router)
+
+	serverAddr := fmt.Sprintf(":%s", cfg.ServerPort)
+	log.Printf("[INFO] Server is running on port %s", cfg.ServerPort)
+	
+	if err := http.ListenAndServe(serverAddr, nil); err != nil {
+		log.Fatalf("[FATAL] Server failed: %v", err)
 	}
 }

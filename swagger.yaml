@@ -1,0 +1,130 @@
+openapi: 3.0.3
+info:
+  title: Subscription Aggregator API
+  description: REST-сервис для агрегации данных об онлайн подписках пользователей (Effective Mobile Test)
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080
+paths:
+  /subscriptions:
+    post:
+      summary: Создать запись о подписке (Create)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - service_name
+                - price
+                - user_id
+                - start_date
+              properties:
+                service_name:
+                  type: string
+                  example: "Yandex Plus"
+                price:
+                  type: integer
+                  example: 400
+                user_id:
+                  type: string
+                  format: uuid
+                  example: "60601fee-2bf1-4721-ae6f-7636e79a0cba"
+                start_date:
+                  type: string
+                  pattern: '^(0[1-9]|1[0-2])-[0-9]{4}$'
+                  example: "07-2025"
+                end_date:
+                  type: string
+                  pattern: '^(0[1-9]|1[0-2])-[0-9]{4}$'
+                  example: "12-2026"
+      responses:
+        '21':
+          description: Подписка успешно создана
+    get:
+      summary: Получить список всех подписок (List)
+      responses:
+        '200':
+          description: Успешный ответ со списком подписок
+
+  /subscriptions/{id}:
+    get:
+      summary: Получить подписку по ID (Read)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Успешный ответ
+        '404':
+          description: Подписка не найдена
+    put:
+      summary: Обновить подписку по ID (Update)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Подписка обновлена
+    delete:
+      summary: Удалить подписку по ID (Delete)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '24':
+          description: Подписка успешно удалена
+
+  /subscriptions/total-cost:
+    get:
+      summary: Подсчет суммарной стоимости подписок за период с фильтрацией
+      parameters:
+        - name: user_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: service_name
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: from_date
+          in: query
+          required: true
+          schema:
+            type: string
+            example: "01-2025"
+        - name: to_date
+          in: query
+          required: true
+          schema:
+            type: string
+            example: "12-2025"
+      responses:
+        '200':
+          description: Расчет выполнен успешно
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total_cost:
+                    type: integer
+                    example: 4800
